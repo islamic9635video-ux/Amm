@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI SRT Maker</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fb;color:#172033;font-family:system-ui,"Noto Sans Bengali",sans-serif}
+main{max-width:760px;margin:28px auto;padding:16px}.card{background:white;border:1px solid #e4e8f0;border-radius:18px;padding:20px;box-shadow:0 8px 28px #18284a0a}
+h1{margin:0 0 6px;font-size:28px}p{color:#647086;line-height:1.55}.upload{border:2px dashed #aab7cc;border-radius:14px;padding:25px;text-align:center;margin:18px 0}
+input,select,button{font:inherit}input[type=file]{max-width:100%}select{padding:10px;border:1px solid #ccd4e2;border-radius:10px;background:white}
+button,.download{display:inline-block;border:0;border-radius:11px;background:#2457d6;color:white;padding:12px 18px;font-weight:700;text-decoration:none;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.status{margin:14px 0;color:#2457d6}.segments{margin-top:20px}.seg{border:1px solid #e2e7ef;border-radius:12px;padding:12px;margin:9px 0}.times{font-size:12px;color:#647086;margin-bottom:7px}.seg textarea{width:100%;min-height:55px;border:1px solid #d8deea;border-radius:8px;padding:9px;font:inherit}
+.small{font-size:13px}.hidden{display:none}.warning{background:#fff7df;padding:12px;border-radius:10px;color:#75530b;margin-top:16px}
+</style></head>
+<body><main>
+<div class="card">
+<h1>🎬 AI SRT Maker</h1>
+<p>অডিও বা ভিডিও আপলোড করে বাংলা/অন্যান্য ভাষার সাবটাইটেল তৈরি করুন এবং SRT ডাউনলোড করুন।</p>
+<div class="upload"><div style="font-size:34px">☁️</div><b>অডিও / ভিডিও ফাইল বেছে নিন</b><p class="small">MP3, WAV, M4A, MP4, WEBM</p><input id="file" type="file" accept="audio/*,video/*"></div>
+<div class="row"><label>ভাষা: <select id="lang"><option value="bn">বাংলা</option><option value="hi">হিন্দি</option><option value="en">ইংরেজি</option><option value="auto">অটো শনাক্ত</option></select></label>
+<button id="go">SRT তৈরি করুন</button></div>
+<div id="status" class="status" role="status"></div>
+<div id="results" class="hidden">
+<h3>সাবটাইটেল প্রিভিউ ও এডিট</h3><div id="segments" class="segments"></div>
+<div class="row"><button id="download">SRT ডাউনলোড</button><button id="copy" type="button" style="background:#52627a">SRT কপি</button></div>
+</div>
+<div class="warning small"><b>জেনে রাখুন:</b> এটি একটি starter project। অডিও প্রসেসিং আপনার নিজের কম্পিউটার/সার্ভারে হবে। টাইমিং AI তৈরি করে, তবে প্রকাশের আগে শুনে দেখে ভুল সংশোধন করুন। দীর্ঘ ফাইল প্রসেস হতে সময় লাগতে পারে।</div>
+</div></main>
+<script>
+let currentJob=null, rows=[];
+const $=id=>document.getElementById(id);
+function srtTime(t){return t}
+function buildSrt(){return rows.map((r,i)=>`${i+1}\n${r.start} --> ${r.end}\n${r.text}`).join("\n\n")}
+$("go").onclick=async()=>{
+ const f=$("file").files[0]; if(!f){$("status").textContent="আগে একটি অডিও বা ভিডিও ফাইল বেছে নিন।";return}
+ $("go").disabled=true;$("status").textContent="ফাইল প্রসেস হচ্ছে… অপেক্ষা করুন।";$("results").classList.add("hidden");
+ const fd=new FormData();fd.append("file",f);
+ try{
+  const res=await fetch(`/transcribe?language=${encodeURIComponent($("lang").value)}`,{method:"POST",body:fd});
+  const data=await res.json();if(!res.ok)throw new Error(data.detail||"কাজটি সম্পন্ন হয়নি");
+  currentJob=data.job_id;rows=data.segments.map(x=>({...x}));
+  $("segments").innerHTML="";
+  rows.forEach((r,i)=>{const d=document.createElement("div");d.className="seg";
+   const t=document.createElement("div");t.className="times";t.textContent=`${r.start} → ${r.end}`;
+   const a=document.createElement("textarea");a.value=r.text;a.setAttribute("aria-label",`সাবটাইটেল ${i+1}`);
+   a.oninput=()=>rows[i].text=a.value;d.append(t,a);$("segments").append(d);
+  });
+  $("download").onclick=()=>{const blob=new Blob(["\ufeff"+buildSrt()],{type:"text/plain;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="subtitles.srt";a.click();URL.revokeObjectURL(url)};
+  $("copy").onclick=async()=>{await navigator.clipboard.writeText(buildSrt());$("status").textContent="SRT কপি হয়েছে।"};
+  $("results").classList.remove("hidden");$("status").textContent=`সাবটাইটেল তৈরি হয়েছে। শনাক্ত ভাষা: ${data.language}`;
+ }catch(e){$("status").textContent="সমস্যা: "+e.message}
+ finally{$("go").disabled=false}
+};
+</script></body></html>
