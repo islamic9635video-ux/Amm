@@ -1,156 +1,82 @@
-import os
-import subprocess
-import tempfile
-from pathlib import Path
 
-import imageio_ffmpeg
-import streamlit as st
+import os, uuid, shutil, subprocess
+from pathlib import Path
+from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from faster_whisper import WhisperModel
 
-st.set_page_config(page_title="Amm Subtitle Maker", page_icon="🎬", layout="centered")
+ROOT = Path(__file__).parent
+UPLOADS = ROOT / "uploads"
+OUTPUTS = ROOT / "outputs"
+UPLOADS.mkdir(exist_ok=True)
+OUTPUTS.mkdir(exist_ok=True)
 
-st.title("🎬 Amm Subtitle Maker")
-st.caption("Free audio & video to SRT subtitles powered by Whisper AI")
+app = FastAPI(title="AI SRT Maker")
+app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
+model = None
 
-st.write(
-    "Upload an audio or video file. Amm will transcribe the speech and create "
-    "a downloadable SRT subtitle file."
-)
+def get_model():
+    global model
+    if model is None:
+        model = WhisperModel(os.getenv("WHISPER_MODEL", "small"), device="cpu", compute_type="int8")
+    return model
 
-SUPPORTED_TYPES = [
-    "mp3", "wav", "m4a", "aac", "flac", "ogg", "wma",
-    "mp4", "mkv", "mov", "webm", "avi", "mpeg", "mpg"
-]
+def stamp(seconds):
+    ms = int(round(seconds * 1000))
+    h, ms = divmod(ms, 3600000)
+    m, ms = divmod(ms, 60000)
+    s, ms = divmod(ms, 1000)
+    return f"{h:02}:{m:02}:{s:02},{ms:03}"
 
-LANGUAGES = {
-    "Auto detect": None,
-    "Bengali (বাংলা)": "bn",
-    "English": "en",
-    "Hindi (हिन्दी)": "hi",
-    "Urdu (اردو)": "ur",
-    "Arabic (العربية)": "ar",
-    "Tamil (தமிழ்)": "ta",
-    "Telugu (తెలుగు)": "te",
-    "Spanish": "es",
-    "French": "fr",
-    "German": "de",
-    "Indonesian": "id",
-    "Other / Auto detect": None,
-}
+@app.get("/")
+def home():
+    return FileResponse(ROOT / "static" / "index.html")
 
-@st.cache_resource(show_spinner="Loading Whisper AI model (first run may take a few minutes)...")
-def load_model():
-    # "base" is a practical balance for free CPU hosting.
-    # Change to "tiny" for lower memory use or "small" for better accuracy
-    # if your server has enough RAM and processing time.
-    return WhisperModel("base", device="cpu", compute_type="int8")
+@app.post("/transcribe")
+async def transcribe(file: UploadFile = File(...), language: str = "bn"):
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in {".mp3", ".wav", ".m4a", ".mp4", ".webm", ".ogg", ".mpeg", ".mpga"}:
+        raise HTTPException(400, "MP3, WAV, M4A বা MP4 ফাইল দিন।")
+    job = uuid.uuid4().hex
+    src = UPLOADS / f"{job}{suffix}"
+    with src.open("wb") as f:
+        shutil.copyfileobj(file.file, f)
+    try:
+        segments, info = get_model().transcribe(str(src), language=None if language == "auto" else language,
+                                                word_timestamps=True, vad_filter=True)
+        result = []
+        for seg in segments:
+            words = getattr(seg, "words", None) or []
+            if words:
+                # ছোট ছোট বাক্যাংশে ভাগ করে টাইমিং আরও কাছাকাছি রাখা
+                chunk = []
+                for w in words:
+                    chunk.append(w)
+                    if len(chunk) >= 7 or w.word.strip().endswith((".", "?", "!", "।", ",")):
+                        result.append((chunk[0].start, chunk[-1].end, "".join(x.word for x in chunk).strip()))
+                        chunk = []
+                if chunk:
+                    result.append((chunk[0].start, chunk[-1].end, "".join(x.word for x in chunk).strip()))
+            else:
+                result.append((seg.start, seg.end, seg.text.strip()))
+        srt = "\n\n".join(
+            f"{i}\n{stamp(a)} --> {stamp(b)}\n{t}" for i, (a,b,t) in enumerate(result, 1) if t
+        )
+        out = OUTPUTS / f"{job}.srt"
+        out.write_text(srt, encoding="utf-8")
+        return {"job_id": job, "language": getattr(info, "language", language), "segments": [
+            {"start": stamp(a), "end": stamp(b), "text": t} for a,b,t in result if t
+        ], "download": f"/download/{job}"}
+    except Exception as e:
+        raise HTTPException(500, f"ট্রান্সক্রিপশন করা যায়নি: {e}")
+    finally:
+        try: src.unlink()
+        except: pass
 
-def srt_timestamp(seconds: float) -> str:
-    total_ms = max(0, int(round(seconds * 1000)))
-    hours, remainder = divmod(total_ms, 3_600_000)
-    minutes, remainder = divmod(remainder, 60_000)
-    secs, milliseconds = divmod(remainder, 1000)
-    return f"{hours:02}:{minutes:02}:{secs:02},{milliseconds:03}"
-
-def make_srt(segments) -> str:
-    entries = []
-    for index, segment in enumerate(segments, start=1):
-        text = segment.text.strip()
-        if not text:
-            continue
-        start = srt_timestamp(segment.start)
-        end = srt_timestamp(segment.end)
-        entries.append(f"{index}\n{start} --> {end}\n{text}\n")
-    return "\n".join(entries)
-
-uploaded = st.file_uploader(
-    "Choose an audio or video file",
-    type=SUPPORTED_TYPES,
-    help="Supported: MP3, WAV, M4A, FLAC, OGG, MP4, MKV, MOV, WEBM, AVI and more."
-)
-
-language_label = st.selectbox("Spoken language", list(LANGUAGES.keys()), index=0)
-model_size = st.selectbox(
-    "Whisper model",
-    ["base", "tiny", "small"],
-    index=0,
-    help="Tiny is faster; small may be more accurate but needs more memory and time."
-)
-
-if uploaded:
-    size_mb = uploaded.size / (1024 * 1024)
-    st.info(f"Selected: {uploaded.name} · {size_mb:.1f} MB")
-
-    if size_mb > 200:
-        st.error("This demo is limited to 200 MB per upload. Try a smaller or shorter file.")
-        st.stop()
-
-    if st.button("✨ Generate SRT subtitles", type="primary", use_container_width=True):
-        try:
-            with tempfile.TemporaryDirectory() as temp_dir:
-                temp_path = Path(temp_dir)
-                source_path = temp_path / ("source" + Path(uploaded.name).suffix.lower())
-                wav_path = temp_path / "audio_16khz_mono.wav"
-
-                source_path.write_bytes(uploaded.getvalue())
-
-                ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
-                command = [
-                    ffmpeg, "-y", "-i", str(source_path),
-                    "-vn", "-ac", "1", "-ar", "16000",
-                    "-c:a", "pcm_s16le", str(wav_path)
-                ]
-
-                with st.spinner("Preparing audio from your file..."):
-                    result = subprocess.run(
-                        command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
-                    )
-
-                if result.returncode != 0 or not wav_path.exists():
-                    st.error("Could not read this file. Please try another audio/video format.")
-                    with st.expander("Technical details"):
-                        st.code(result.stderr[-3000:])
-                    st.stop()
-
-                with st.spinner(f"Loading Whisper {model_size} model..."):
-                    model = load_model() if model_size == "base" else WhisperModel(
-                        model_size, device="cpu", compute_type="int8"
-                    )
-
-                language_code = LANGUAGES[language_label]
-                with st.spinner("Whisper is listening and creating subtitles. This may take a while..."):
-                    segments, info = model.transcribe(
-                        str(wav_path),
-                        language=language_code,
-                        task="transcribe",
-                        vad_filter=True,
-                        beam_size=5
-                    )
-                    segment_list = list(segments)
-                    srt_text = make_srt(segment_list)
-
-                if not srt_text.strip():
-                    st.warning("No speech was detected. Try another file or check the selected language.")
-                    st.stop()
-
-                detected = info.language or "unknown"
-                st.success(f"Subtitle generation complete! Detected language: {detected}")
-                st.text_area("SRT preview", srt_text, height=300)
-
-                original_stem = Path(uploaded.name).stem
-                st.download_button(
-                    "⬇️ Download SRT file",
-                    data=srt_text.encode("utf-8-sig"),
-                    file_name=f"{original_stem}.srt",
-                    mime="application/x-subrip",
-                    type="primary",
-                    use_container_width=True
-                )
-
-        except Exception as exc:
-            st.error("Something went wrong while generating subtitles.")
-            st.exception(exc)
-
-st.divider()
-st.caption("Amm Subtitle Maker · Free Whisper AI · No API key required")
-st.caption("Privacy note: Files are processed by the app server. Do not upload private or sensitive recordings to a public demo.")
+@app.get("/download/{job}")
+def download(job: str):
+    path = OUTPUTS / f"{job}.srt"
+    if not path.exists():
+        raise HTTPException(404, "SRT ফাইল পাওয়া যায়নি।")
+    return FileResponse(path, media_type="application/x-subrip", filename="subtitles.srt")

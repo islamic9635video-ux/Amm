@@ -1,58 +1,27 @@
-# Amm Subtitle Maker
+# AI SRT Maker (বাংলা)
 
-Free audio/video-to-SRT subtitle maker powered by Faster-Whisper.
+## কী আছে
+- MP3/WAV/M4A অডিও এবং MP4/WEBM ভিডিও আপলোড
+- Faster-Whisper দিয়ে স্বয়ংক্রিয় speech-to-text
+- শব্দের timestamp ব্যবহার করে ছোট subtitle segment
+- সাবটাইটেল এডিট ও SRT ডাউনলোড
+- মোবাইল-উপযোগী ওয়েব ইন্টারফেস
 
-## Features
-- Upload audio or video files.
-- Extract audio from video using FFmpeg.
-- Transcribe speech with Whisper AI.
-- Auto-detect language or choose Bengali, English, Hindi, Urdu, Arabic and others.
-- Preview and download an `.srt` subtitle file.
-- No OpenAI API key required.
+## চালানোর নিয়ম
+এটি একটি starter web app; চালাতে কম্পিউটার বা hosting server লাগবে। শুধু HTML ফাইল খুললে AI transcription চলবে না।
 
-## Run locally
+1. Python 3.10 বা নতুন সংস্করণ ইনস্টল করুন।
+2. এই ফোল্ডারে Terminal/Command Prompt খুলুন।
+3. চালান:
+   `pip install -r requirements.txt`
+4. চালান:
+   `uvicorn app:app --host 0.0.0.0 --port 8000`
+5. একই কম্পিউটারে `http://127.0.0.1:8000` খুলুন। একই Wi-Fi-তে ফোন থেকে ব্যবহার করতে কম্পিউটারের local IP-তে `:8000` যোগ করুন।
 
-Python 3.10 or 3.11 is recommended.
+প্রথমবার Whisper model ডাউনলোড হবে, তাই ইন্টারনেট ও কিছু সময় লাগবে। `small` মডেল ডিফল্ট; কম শক্তির কম্পিউটারে `WHISPER_MODEL=base` সেট করতে পারেন।
 
-```bash
-python -m venv .venv
-```
-
-Activate the environment:
-
-**Windows**
-```bash
-.venv\Scripts\activate
-```
-
-**Linux / macOS**
-```bash
-source .venv/bin/activate
-```
-
-Install dependencies and start:
-
-```bash
-pip install -r requirements.txt
-streamlit run app.py
-```
-
-Open the local URL shown in the terminal (usually `http://localhost:8501`).
-
-The first run downloads the selected Whisper model. This needs an internet connection.
-No API key is needed. Processing uses the CPU and may be slow for long files.
-
-## Deploy free with Streamlit Community Cloud
-
-1. Create a GitHub repository named `Amm` (or use your existing repository).
-2. Upload `app.py`, `requirements.txt`, and `README.md` to the repository root.
-3. Commit the files to the `main` branch.
-4. Sign in at https://share.streamlit.io/ with GitHub.
-5. Choose **Create app** and select your repository, branch `main`, and main file path `app.py`.
-6. Deploy. The first startup can take several minutes while packages and the Whisper model are downloaded.
-
-## Notes and limits
-- Streamlit Community Cloud resources are limited. Large or long recordings may be slow or may exceed available memory/runtime.
-- The app currently limits an individual upload to 200 MB.
-- For better speed, use `tiny`; for a balance, use `base`. `small` may improve accuracy but needs more resources.
-- Files are processed on the server running the app. Avoid uploading sensitive recordings to a public deployment.
+## গুরুত্বপূর্ণ
+- Public website করতে হলে HTTPS, login/rate limit, upload size limit, temporary file cleanup, এবং নিরাপদ hosting যোগ করুন।
+- ব্যক্তিগত বা সংবেদনশীল অডিও অচেনা সার্ভারে আপলোড করবেন না।
+- AI transcription-এ ভুল হতে পারে; SRT প্রকাশের আগে ভিডিও চালিয়ে timing ও বানান যাচাই করুন।
+- এটি production-ready hosted service নয়; এটি চালানোর মতো starter project।

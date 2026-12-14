@@ -1,4 +1,4 @@
-streamlit==1.41.1
-faster-whisper==1.1.1
-av==12.3.0
-imageio-ffmpeg==0.5.1
+fastapi
+uvicorn[standard]
+python-multipart
+faster-whisper
