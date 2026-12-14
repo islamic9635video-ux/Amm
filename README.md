@@ -56,3 +56,7 @@ No API key is needed. Processing uses the CPU and may be slow for long files.
 - The app currently limits an individual upload to 200 MB.
 - For better speed, use `tiny`; for a balance, use `base`. `small` may improve accuracy but needs more resources.
 - Files are processed on the server running the app. Avoid uploading sensitive recordings to a public deployment.
+streamlit>=1.40,<2
+faster-whisper==1.1.1
+av<19
+imageio-ffmpeg>=0.5.1
